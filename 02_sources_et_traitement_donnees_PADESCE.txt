@@ -1,0 +1,194 @@
+MEMOIRE – PADESCE
+
+Titre (à adapter)
+Sources de données, préparation et construction du dataset time-aware (anti-leakage)
+
+
+=== PLAN DE RÉDACTION (≈ 10–15 pages) : SOURCES & TRAITEMEMENT ===
+Objectif : expliciter précisément les sources, les étapes de préparation, les règles anti-fuite, et la fabrication du dataset final.
+
+---
+
+1. INTRODUCTION
+
+Ce chapitre décrit toutes les sources de données mobilisées pour prédire (à des jalons précoces) :
+- satisfaction des apprenants
+- risque d’abandon
+- qualité de prestation
+
+L’objectif n’est pas seulement de “décrire les données”, mais surtout d’expliciter :
+- comment les entités sont reliées,
+- comment les variables sont construites,
+- comment l’anti-data-leakage est appliqué.
+
+
+2. SOURCES DE DONNÉES (PADESCE)
+
+2.1 Vue d’ensemble des sources
+Le protocole prévoit quatre sources principales :
+- Inscription / démarrage de prestation
+- Présence / assiduité
+- Contrôle terrain
+- Enquête de satisfaction
+
+2.2 Organisation physique des données
+Dans ce projet, les données proviennent :
+- d’une base SQLite (backup_20260713_092630.sqlite3)
+- d’un fichier Excel (Classeur1.xlsx)
+
+2.3 Tables (exemples identifiés dans le SQLite)
+Les tables suivantes ont été identifiées dans le dump SQLite (noms à compléter selon le dictionnaire final) :
+
+- `apprenants_apprenant` : profil des apprenants (âge, genre, qualification, localisation, etc.)
+- `presences_presence` : enregistrements de présence (à utiliser pour construire assiduité/absences)
+- `presences_presencecontrol` : contrôles terrain (à utiliser pour construire la qualité)
+- `satisfaction_apprenants_satisfactionapprenant` : satisfaction issue des enquêtes
+- `appels_appelanswers` : réponses d’évaluation (items q1..q9, dont q9_satisfaction_globale)
+- `appels_appel` : métadonnées sur appels/enquêtes (classe/prestation, taux_presence, statut)
+- `appels_appelformateur` : informations de session/formation pour formateur (date session, cohorte, etc.)
+
+Les tables additionnelles existent (administration, auth, messages…), mais seules celles liées aux cibles et aux prédicteurs sont retenues.
+
+2.4 Fichier Excel
+Le fichier Excel contient au moins une feuille `Feuil1` avec colonnes visibles telles que :
+- ApprenantID
+- ID Prestation
+- Apprenant
+- Prestataire
+- Bénéficiaire
+- Sexe
+- Assister au moins une seule fois
+- âge
+- Formation Padesce
+- Fenêtre
+- cohorte
+- Classe
+- precision sur lieu de formation
+
+Rôle probable : enrichissement “profil/context” et/ou constitution d’un mapping apprenant ↔ prestation.
+
+
+3. PROCESSUS DE PRÉPARATION DES DONNÉES
+
+3.1 Étape 1 : extraction et consolidation
+- Extraction du schéma (tables + colonnes)
+- Extraction d’échantillons pour vérifier types et valeurs
+- Construction d’un dictionnaire de données
+
+3.2 Étape 2 : nettoyage
+Exemples de règles :
+- normaliser les formats de date/heure
+- gérer les identifiants manquants (apprenant, classe, prestation)
+- standardiser les catégories (ex : sexe, formation)
+- traiter valeurs aberrantes (ex : âges négatifs ou manquants)
+
+3.3 Étape 3 : gestion des valeurs manquantes
+Méthodes à justifier :
+- conserver les manquants avec indicateurs (feature “is_missing”)
+- imputer avec prudence (moyenne/median selon segment) si autorisé
+- exclure les cas trop incomplets (selon seuil de qualité)
+
+3.4 Étape 4 : fusion des tables (entity resolution)
+Construire des clés de jointure :
+- clé apprenant : `apprenants_apprenant.id` ou `code`/ID du dataset Excel
+- clé classe / prestation : `classe_id` / identifiants dans tables de formation et appels
+
+Objectif : obtenir une table consolidée au niveau du “cas” d’étude.
+
+
+4. MODÈLE DE DONNÉES FINAL (DATASET TIME-AWARE)
+
+4.1 Granularité du dataset
+Recommandation :
+- niveau cas = (apprenant, prestation/classe)
+- avec plusieurs lignes par jalon t
+
+4.2 Format long (panel)
+Chaque cas génère une série de lignes :
+- une ligne par jalon t : (id_cas, t)
+- la cible Y_t correspondante est observée selon la règle d’observation (à figer dans le mémoire)
+- les features X_t sont calculées uniquement avec les informations disponibles au temps t
+
+Règle de traçabilité à documenter : chaque feature dynamique doit avoir une “date max d’utilisation” ≤ t.
+
+5. CONSTRUCTION DES TARGETS (RÈGLES ANTI-LEAKAGE)
+
+
+5.1 Règle fondamentale
+- Les features X_t doivent être calculées à partir d’événements datés ≤ t
+- Les cibles Y doivent correspondre à ce que l’on cherche prédire (observé postérieurement au jalon, ou à la fin)
+
+5.2 Satisfaction (label à figer)
+- Label dérivé des enquêtes satisfaction.
+- Si vous utilisez le proxy présent : `appels_appelanswers.q9_satisfaction_globale`.
+- Forme recommandée : score continu puis éventuellement binaire (seuil).
+- Date d’observation : utiliser `*_completed_at` (ex. `satisfaction_completed_at` si présent) ; sinon définir la date la plus proche de la complétion.
+
+5.3 Abandon (label à figer)
+- Label dérivé de la trajectoire présence/parcours.
+- Critère recommandé (clair et actionnable) : abandon = 1 si l’apprenant n’atteint pas le terme de la prestation (date de fin / dernier jour) ; sinon 0.
+- Si le terme exact manque : abandon proxy via assiduité (seuil sur taux présence / absences consécutives).
+
+5.4 Qualité (label à figer)
+- Label dérivé des contrôles terrain.
+- Si la qualité est capturée via les réponses d’évaluation : utiliser `appels_appelanswers.q1..q8` (ou la dimension correspondante) avec une agrégation.
+- Date des contrôles : inclure uniquement ceux dont l’événement est ≤ t.
+
+
+
+6. CONSTRUCTION DES VARIABLES EXPLICATIVES (FEATURE ENGINEERING)
+
+6.1 Catégories de features
+- Features statiques : profil apprenant, caractéristiques sociodémographiques
+- Features dynamiques : présence/absences cumulées jusqu’à t
+- Features contextuelles : type de formation, cohorte, niveau de la prestation
+- Features d’alerte opérationnelle : SMS/événements de contact avant t
+
+6.2 Features dynamiques (exemples de constructions)
+- `taux_presence(t)`
+- `nb_absences(t)`
+- `absences_consecutives(t)`
+- fenêtres glissantes : moyenne présence sur les 2 dernières sessions
+
+6.3 Features sur réponses d’évaluation
+- agrégation items q1..q8 avant le moment autorisé (si les réponses d’enquête arrivent avant la fin)
+- éviter d’utiliser des réponses qui ne seraient pas disponibles à t
+
+
+7. CONTRÔLES DE QUALITÉ ET AUDIT ANTI-FUITE
+
+7.1 Tests de cohérence
+- vérifier que la date de chaque événement utilisé dans X_t est ≤ jalon t
+- vérifier que la cible Y n’est jamais utilisée dans X_t
+- détecter les cas où des valeurs “completed_at” précèdent le jalon (ou l’inverse)
+
+7.2 Sanity checks
+- performance trop élevée sur random split = suspicion de leakage
+- distribution des features : pas d’effet “futur” anormal
+
+
+8. SPLIT TRAIN/TEST (TEMPORAL)
+
+8.1 Justification
+En early warning, un split aléatoire surestime souvent la performance.
+
+8.2 Procédure
+- définir une frontière temporelle : train = passé, test = futur
+- conserver l’ordre des dates de jalons et de labels
+
+
+9. LIVRABLES DE PRÉPARATION
+
+- dictionnaire de données (targets et features)
+- dataset final time-aware au format long
+- rapport de qualité data : manquants, incohérences, distribution
+- pipeline reproductible (scripts / notebooks)
+
+
+ANNEXES
+A1. Liste des tables sélectionnées
+A2. Liste des colonnes retenues
+A3. Définition formelle des jalons t
+A4. Check-list anti-data-leakage
+A5. Exemples de lignes du dataset final
+

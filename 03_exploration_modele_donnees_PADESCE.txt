@@ -1,0 +1,162 @@
+EXPLORATION DES DONNÉES & APPROCHE (dans le mémoire)
+
+Sujet : comment gérer l’étape d’exploration/EDA dans un projet time-aware (early warning) sur PADESCE.
+
+
+=== OBJECTIF DU CHAPITRE ===
+Montrer que tu as :
+1) compris la structure temporelle des données,
+2) évalué la qualité et la disponibilité des signaux,
+3) vérifié l’absence de leakage (au moins au niveau de la logique et des sanity checks),
+4) préparé proprement les features et les labels pour la modélisation.
+
+
+=== 1. PRINCIPES SPÉCIFIQUES À UNE APPROCHE EXPLORATION “TIME-AWARE” ===
+Contrairement à une exploration i.i.d., ici il faut toujours garder en tête :
+- une ligne (cas × jalon t) doit respecter l’information disponible à t
+- les variables dynamiques doivent être calculées uniquement sur l’historique ≤ t
+- l’exploration doit donc inclure une dimension “dates”
+
+Dans ce chapitre, tu peux annoncer une liste de checks invariants :
+- Check 1 : distribution des événements par jalon t
+- Check 2 : proportion de valeurs manquantes et leur évolution dans le temps
+- Check 3 : cohérence des identifiants (apprenant, classe, prestation)
+- Check 4 : détection de signaux anormalement “trop prédictifs” (suspicion de leakage)
+
+
+=== 2. EXPLORATION DES VARIABLES CIBLES (TARGETS) ===
+Pour chaque cible (Satisfaction, Abandon, Qualité) :
+
+2.1 Disponibilité et taux d’observation
+- Combien de cas ont une mesure de satisfaction ?
+- Combien de cas ont un label d’abandon ?
+- Combien de cas ont une mesure de qualité ?
+
+Formes d’exploration à rapporter :
+- diagrammes (bar plot) : nombre de labels par type
+- diagramme : distribution par prestation/cohorte
+
+2.2 Distribution et déséquilibre de classes
+Si cible binaire :
+- proportion d’exemples positifs/négatifs
+- si déséquilibré : prévoir métriques adaptées (AUC-PR)
+
+2.3 Robustesse temporelle du label
+- vérifier que le label est “observé après” le jalon de prédiction
+- si le label possède un champ completed_at, vérifier sa distribution
+
+
+=== 3. EXPLORATION DES DONNÉES STATIQUES (PROFILS) ===
+Objectif : préparer X_stat sans créer de biais.
+
+3.1 Qualité des variables
+- valeurs manquantes (par colonne)
+- outliers (âge extrême, catégories incohérentes)
+- cardinalité élevée (catégories très rares)
+
+3.2 Encodage adapté (justifier)
+- variables numériques : scaling/transformations si nécessaires
+- variables catégorielles : encodage (one-hot, target encoding prudent, ou embeddings si ML avancé)
+
+3.3 Segmentation exploratoire
+- tester si satisfaction/abandon/qualité diffèrent selon âge, sexe, département, type de formation.
+
+
+=== 4. EXPLORATION DES DONNÉES DYNAMIQUES (PRÉSENCE, ABSENCES) ===
+C’est l’étape la plus importante pour l’early warning.
+
+4.1 Reconstruction du calendrier de jalons
+- définir t0..t3
+- compter le nombre moyen de sessions/événements disponibles avant chaque jalon
+
+4.2 Métriques d’assiduité (à explorer)
+- taux_presence avant t
+- nombre d’absences jusqu’à t
+- absences consécutives (streak)
+- variabilité de présence sur fenêtre glissante
+
+4.3 Évolution dans le temps
+- tracer comment ces métriques évoluent selon les classes (ex : ceux qui abandonnent vs ceux qui restent)
+
+4.4 Sensibilité aux valeurs manquantes
+- distinguer : absence observée vs absence inconnue
+- expliquer comment tu traites ces cas (flag is_missing, exclusion, etc.)
+
+
+=== 5. EXPLORATION DES SIGNAUX “QUALITÉ” (CONTRÔLES TERRAIN) ===
+5.1 Disponibilité des contrôles
+- nombre de contrôles par prestation
+- proportion de prestations sans contrôle
+- distribution des contrôles avant jalon t
+
+5.2 Cohérence des scores
+- distribution des notes (bornes, valeurs aberrantes)
+- corrélation entre items (si qualité dimensionnelle)
+
+5.3 Multi-dimensionnel (option)
+Si qualité vient de plusieurs items :
+- tester corrélations / cohérence interne (alpha de Cronbach si tu veux)
+- décider agrégation (moyenne, moyenne pondérée)
+
+
+=== 6. EXPLORATION DES SIGNaux D’ENQUÊTE / RÉPONSES ÉVALUATION (SATISFACTION) ===
+6.1 Disponibilité des enquêtes
+- délai entre début de prestation et complétion enquête
+- taux de non-réponse
+
+6.2 Distribution des items
+- distribution Likert (1-5 par ex.)
+- vérifier si le score global (q9_satisfaction_globale) est cohérent avec la moyenne des items
+
+6.3 Validation d’échelle
+- si score global existe : vérifier la corrélation entre items et score global
+
+
+=== 7. EXPLORATION & AUDIT ANTI-LEAKAGE (SANITY CHECKS) ===
+Ce sous-chapitre est crucial pour H2/H3 (évolutivité) et pour la crédibilité du protocole.
+
+7.1 Check “time-travel”
+- s’assurer qu’une feature dynamique ne dépend pas d’un événement daté > t
+
+7.2 Check “label leakage”
+- ne pas inclure dans X_t les colonnes qui sont issues du label
+- exemple : if vous utilisez q9_satisfaction_globale comme label, ne jamais utiliser q9_satisfaction_globale comme feature à la même horizon t.
+
+7.3 Sanity test via modèle naïf
+- entraîner un modèle simple avec split temporel
+- si performance extrêmement haute dès t0 → suspicion de fuite (ou données après coup)
+
+7.4 Analyse des faux positifs / faux négatifs (exploration pré-modélisation)
+- examiner quelques cas “discordants”
+
+
+=== 8. LIVRABLES DU CHAPITRE EXPLORATION ===
+- Graphiques : distributions, taux manquants, évolution des features dynamiques par jalon
+- Table : data completeness par jalon
+- Dictionnaire de données provisoire : X_stat / X_dyn / X_context / Y
+- Checklist anti-leakage (résumé)
+
+
+=== 9. RÉDIGER POUR LE MÉMOIRE : STRUCTURE PRÊTE À COPIER ===
+Tu peux écrire :
+- “Dans ce chapitre, nous présentons l’exploration des données et les checks de qualité et de cohérence adaptés à une approche time-aware. L’objectif est de garantir que les variables explicatives calculées au jalon t ne dépendent pas d’informations postérieures.”
+
+Puis sous-sections 1→8.
+
+
+=== NOTE POUR BIEN CIBLER AVEC TON PROJET ===
+Comme tu as des tables dynamiques (présence) et des cibles (enquête/contrôles), l’exploration doit répondre explicitement à :
+- “à quel jalon t ces signaux sont-ils disponibles ?”
+- “peut-on prédire avant que les données de l’étiquette n’arrivent ?”
+
+
+---
+
+ANNEXE : LISTE DE CHECKS À METTRE DANS TON MÉMOIRE
+- [ ] Pour chaque jalon t, toutes les features dynamiques sont calculées sur événements ≤ t
+- [ ] Les labels sont observés après prédiction (ou à la fin)
+- [ ] Données manquantes : distinction “non observé” vs “inconnu”
+- [ ] Déséquilibre des classes : métriques adaptées
+- [ ] Sanity checks : performance anormale détectée
+- [ ] Cohérence des identifiants (jointures apprenant↔classe↔prestation)
+
